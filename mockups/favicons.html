@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Opções de favicon</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#f4f4f5;color:#111;margin:0;padding:24px}
+  h1{font-size:20px;margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+  .card{background:#fff;border:1px solid #d4d4d8;border-radius:10px;padding:14px;text-align:center}
+  .card svg{display:block;margin:0 auto 10px}
+  .sizes{display:flex;gap:10px;justify-content:center;align-items:flex-end;margin-bottom:8px}
+  .card b{display:block;font-size:14px}
+  .card span{font-size:12px;color:#555}
+</style></head><body>
+<h1>Opções de favicon — Mapão A4</h1>
+<div class="grid" id="g"></div>
+<script>
+const opts=[
+ {n:'1. Folha A4 com linhas',d:'Folha branca com cantinho dobrado e linhas de tabela. Fundo índigo atual.',
+  svg:`<rect width="64" height="64" rx="12" fill="#4338ca"/><path d="M17 10h22l10 10v34H17z" fill="#fff"/><path d="M39 10v10h10z" fill="#c7d2fe"/><g stroke="#4338ca" stroke-width="3" stroke-linecap="round"><path d="M23 29h20M23 36h20M23 43h14"/></g>`},
+ {n:'2. Folha com tabela',d:'Folha A4 com grade de notas, remete ao mapão.',
+  svg:`<rect width="64" height="64" rx="12" fill="#0f766e"/><rect x="14" y="10" width="36" height="44" rx="3" fill="#fff"/><g fill="#0f766e"><rect x="19" y="16" width="26" height="5" rx="1"/></g><g stroke="#0f766e" stroke-width="2"><path d="M19 28h26M19 35h26M19 42h26M29 25v22M38 25v22"/></g><circle cx="42" cy="46" r="5" fill="#dc2626"/>`},
+ {n:'3. Check em folha',d:'Folha com visto: relatório concluído.',
+  svg:`<rect width="64" height="64" rx="12" fill="#15803d"/><path d="M17 10h22l10 10v34H17z" fill="#fff"/><path d="M39 10v10h10z" fill="#bbf7d0"/><path d="M24 38l6 6 12-14" fill="none" stroke="#15803d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`},
+ {n:'4. Barras de notas',d:'Gráfico de barras sobre fundo escuro, com uma barra vermelha (nota abaixo da média).',
+  svg:`<rect width="64" height="64" rx="12" fill="#161618"/><g><rect x="12" y="34" width="9" height="18" rx="2" fill="#a5b4fc"/><rect x="25" y="22" width="9" height="30" rx="2" fill="#a5b4fc"/><rect x="38" y="40" width="9" height="12" rx="2" fill="#f87171"/><rect x="51" y="28" width="0" height="0"/></g><path d="M10 54h44" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>`},
+ {n:'5. Capelo (formatura)',d:'Chapéu de formatura, tema escolar.',
+  svg:`<rect width="64" height="64" rx="12" fill="#b45309"/><path d="M32 16L8 28l24 12 24-12z" fill="#fff"/><path d="M18 36v10c0 4 28 4 28 0V36l-14 7z" fill="#fde68a"/><path d="M54 29v14" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="54" cy="46" r="3" fill="#fff"/>`},
+ {n:'6. M estilizado em folha',d:'M mais limpo e grosso dentro de uma folha, em vez do M solto.',
+  svg:`<rect width="64" height="64" rx="12" fill="#1d4ed8"/><path d="M14 10h26l10 10v34H14z" fill="#fff"/><path d="M40 10v10h10z" fill="#bfdbfe"/><path d="M21 44V28l8 9 8-9v16" fill="none" stroke="#1d4ed8" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(-1 0)"/>`},
+];
+const g=document.getElementById('g');
+opts.forEach(o=>{const s=(px)=>`<svg width="${px}" height="${px}" viewBox="0 0 64 64">${o.svg}</svg>`;
+ g.insertAdjacentHTML('beforeend',`<div class="card"><div class="sizes">${s(96)}${s(48)}${s(32)}${s(16)}</div><b>${o.n}</b><span>${o.d}</span></div>`);});
+</script></body></html>
+/
