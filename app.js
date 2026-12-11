@@ -717,7 +717,9 @@ function resetCurrent() {
 }
 
 // ----- página do histórico -----
-const H = { filter: 0, sel: new Set() };   // sel: ids marcados para ação em lote
+// bimestre atual pela data: fev–abr = 1º, mai–jul = 2º, ago–out = 3º, nov–jan = 4º
+const currentBim = (d = new Date()) => { const m = d.getMonth() + 1; return m >= 2 && m <= 4 ? 1 : m >= 5 && m <= 7 ? 2 : m >= 8 && m <= 10 ? 3 : 4; };
+const H = { filter: 0, sel: new Set(), open: new Set([currentBim()]) };   // open: bimestres expandidos (sanfona)   // sel: ids marcados para ação em lote
 const cmpNat = (a, b) => String(a).localeCompare(String(b), 'pt-BR', { numeric: true, sensitivity: 'base' });
 const SORTS = {
   'upd-desc': (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0),
@@ -749,8 +751,12 @@ async function histRender() {
       <button type="button" data-hren class="rounded-md border px-3 py-1.5 text-sm hover:bg-slate-50">Renomear</button>
       <button type="button" data-hdel class="rounded-md border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">Excluir</button>
     </div>`;
-  const groups = (H.filter ? [H.filter] : BIMS).map(b => [b, list.filter(e => e.bim === b)]).filter(([, a]) => a.length);
-  const html = groups.map(([b, a]) => `<h3 class="mt-5 mb-2 flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" data-hgrp="${b}" class="h-4 w-4" aria-label="Selecionar todos do ${bimLabel(b)}" ${a.every(e => H.sel.has(e.id)) ? 'checked' : ''}> ${bimLabel(b)} <span class="font-normal text-slate-400">(${a.length})</span></h3><div class="space-y-2">${a.map(row).join('')}</div>`).join('');
+  const cur = currentBim();
+  const groups = (H.filter ? [H.filter] : BIMS).map(b => [b, list.filter(e => e.bim === b)]).filter(([b, a]) => a.length || (!H.filter && b === cur && list.length));
+  const html = groups.map(([b, a]) => { const open = H.open.has(b);
+    return `<div class="mt-5 mb-2 flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" data-hgrp="${b}" class="h-4 w-4" aria-label="Selecionar todos do ${bimLabel(b)}" ${a.length && a.every(e => H.sel.has(e.id)) ? 'checked' : ''} ${a.length ? '' : 'disabled'}>
+      <button type="button" data-hacc="${b}" aria-expanded="${open}" aria-controls="hacc-${b}" class="flex flex-1 items-center gap-2 text-left font-semibold hover:text-slate-900"><span aria-hidden="true" class="inline-block w-3 text-xs transition-transform ${open ? 'rotate-90' : ''}">▶</span>${bimLabel(b)} <span class="font-normal text-slate-400">(${a.length})</span>${b === cur ? ' <span class="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700">atual</span>' : ''}</button></div>
+      <div id="hacc-${b}" class="space-y-2" ${open ? '' : 'hidden'}>${a.length ? a.map(row).join('') : '<p class="text-sm text-slate-500">Nenhum relatório neste bimestre.</p>'}</div>`; }).join('');
   $('#histList').innerHTML = html || `<div class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">${list.length ? 'Nenhum relatório neste bimestre.' : 'Nenhum relatório ainda. Envie uma planilha para gerar o primeiro.'}</div>`;
   groups.forEach(([b, a]) => { const g = $(`#histList [data-hgrp="${b}"]`), n = a.filter(e => H.sel.has(e.id)).length; if (g) g.indeterminate = n > 0 && n < a.length; });
   const visible = list.filter(e => !H.filter || e.bim === H.filter), nSel = visible.filter(e => H.sel.has(e.id)).length;
@@ -1048,10 +1054,13 @@ function bindZoom() {
   applyZoom();
 }
 function bindHist() {
-  const pick = n => { H.filter = n; histRender().then(() => { const b = $(`#histPills [data-hf="${n}"]`); if (b && document.activeElement !== b && document.body.dataset.view === 'hist') b.focus(); }); };
+  const pick = n => { H.filter = n; if (n) H.open.add(n); histRender().then(() => { const b = $(`#histPills [data-hf="${n}"]`); if (b && document.activeElement !== b && document.body.dataset.view === 'hist') b.focus(); }); };
   $('#histPills').addEventListener('click', e => { const p = e.target.closest('[data-hf]'); if (p) pick(+p.dataset.hf); });
   $('#histPills').addEventListener('keydown', e => { const p = e.target.closest('[data-hf]'); if (p && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(+p.dataset.hf); } });
   $('#histList').addEventListener('click', e => {
+    const acc = e.target.closest('[data-hacc]');
+    if (acc) { const b = +acc.dataset.hacc, open = !H.open.has(b); open ? H.open.add(b) : H.open.delete(b);
+      acc.setAttribute('aria-expanded', open); $('#hacc-' + b).hidden = !open; acc.firstElementChild.classList.toggle('rotate-90', open); return; }
     const row = e.target.closest('[data-rid]'); if (!row) return;
     if (e.target.closest('[data-hren]')) renameReport(row.dataset.rid);
     else if (e.target.closest('[data-hdel]')) removeReport(row.dataset.rid);
@@ -1060,7 +1069,7 @@ function bindHist() {
     const s = e.target.closest('[data-hbim]'); if (s) { setReportBim(s.closest('[data-rid]').dataset.rid, +s.value); return; }
     const cb = e.target.closest('[data-hsel]'); if (cb) { const id = cb.closest('[data-rid]').dataset.rid; cb.checked ? H.sel.add(id) : H.sel.delete(id); histRender(); return; }
     const g = e.target.closest('[data-hgrp]');
-    if (g) { g.closest('h3').nextElementSibling.querySelectorAll('[data-rid]').forEach(c => { g.checked ? H.sel.add(c.dataset.rid) : H.sel.delete(c.dataset.rid); }); histRender(); }
+    if (g) { g.parentElement.nextElementSibling.querySelectorAll('[data-rid]').forEach(c => { g.checked ? H.sel.add(c.dataset.rid) : H.sel.delete(c.dataset.rid); }); histRender(); }
   });
   $('#histAll').addEventListener('change', e => { $$('#histList [data-rid]').forEach(c => { e.target.checked ? H.sel.add(c.dataset.rid) : H.sel.delete(c.dataset.rid); }); histRender(); });
   $('#histDelSel').addEventListener('click', removeSelected);
