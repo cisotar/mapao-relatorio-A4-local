@@ -14,7 +14,7 @@
 * Pamela Lopes Franco de Macedo — Projeto de Vida
 * Pamela Lopes Franco de Macedo — Redação e Leitura
 * Raison Machado — Artes
-* Tabata Roberta de Faria — Língua Inglesa
+* Tabata Roberta Faria de Oliveira — Língua Inglesa
 * Valdirene Santos Conde de Melo — História
 
 ---
@@ -31,7 +31,7 @@
 * Pamela Lopes Franco de Macedo — Projeto de Vida
 * Pamela Lopes Franco de Macedo — Redação e Leitura
 * Raison Machado — Artes
-* Tabata Roberta de Faria — Língua Inglesa
+* Tabata Roberta Faria de Oliveira — Língua Inglesa
 * Valdirene Santos Conde de Melo — História
 
 ---
@@ -47,8 +47,8 @@
 * Pamela Lopes Franco de Macedo — Redação e Leitura
 * Raison Machado — Artes
 * Roberto S Fahl de Oliveira — Tecnologia
-* Tabata Roberta de Faria — Língua Inglesa
-* Tabata Roberta de Faria — Orientação de Estudo
+* Tabata Roberta Faria de Oliveira — Língua Inglesa
+* Tabata Roberta Faria de Oliveira — Orientação de Estudo
 * Valdirene Santos Conde de Melo — História
 
 ---
@@ -59,7 +59,7 @@
 * João Gabriel Almeida Alves de Abreu — Educação Física
 * Priscila de Almeida — Orientação de Estudo (LF)
 * Raison Machado — Artes
-* Tabata Roberta de Faria — Língua Inglesa
+* Tabata Roberta Faria de Oliveira — Língua Inglesa
 * Tânia de Souza Pinto — Matemática
 * Tânia de Souza Pinto — Orientação de Estudo (MAT)
 * Valdirene Santos Conde de Melo — História
@@ -77,7 +77,7 @@
 * Juvan Duran Alonso — Educação Financeira
 * Priscila de Almeida — Orientação de Estudo (LP)
 * Raison Machado — Artes
-* Tabata Roberta de Faria — Língua Inglesa
+* Tabata Roberta Faria de Oliveira — Língua Inglesa
 * Tânia de Souza Pinto — Matemática
 * Tânia de Souza Pinto — Orientação de Estudo (MAT)
 * Valdirene Santos Conde de Melo — História
@@ -95,7 +95,7 @@
 * Priscila de Almeida — Orientação de Estudo (LP)
 * Priscila Furtado Frazão — Projeto de Vida
 * Raison Machado — Artes
-* Tabata Roberta de Faria — Língua Inglesa
+* Tabata Roberta Faria de Oliveira — Língua Inglesa
 * Tânia de Souza Pinto — Educação Financeira
 * Tânia de Souza Pinto — Matemática
 * Tânia de Souza Pinto — Orientação de Estudo (MAT)
@@ -115,7 +115,7 @@
 * Priscila de Almeida — Orientação de Estudo (LP)
 * Priscila Furtado Frazão — Projeto de Vida
 * Raison Machado — Artes
-* Tabata Roberta de Faria — Língua Inglesa
+* Tabata Roberta Faria de Oliveira — Língua Inglesa
 * Tânia de Souza Pinto — Educação Financeira
 * Valdirene Santos Conde de Melo — História
 * Vanesca Fabiana de Campos — Língua Portuguesa
@@ -135,10 +135,10 @@
 * Pamela Lopes Franco de Macedo — Língua Portuguesa
 * Priscila de Almeida — Orientação de Estudo (LP)
 * Priscila Furtado Frazão — Educação Física
-* Priscila Furtado Frazão — Projeto de Vida
+* Tabata Roberta Faria de Oliveira — Projeto de Vida
 * Raison Machado — Artes
 * Roberto S Fahl de Oliveira — Ciências
-* Tabata Roberta de Faria — Redação e Leitura
+* Tabata Roberta Faria de Oliveira — Redação e Leitura
 
 ---
 
@@ -150,13 +150,13 @@
 * Jovan Duran Alonso — Tecnologia
 * Maria Fernanda Nogueira Tavares de Souza — Educação Financeira
 * Pamela Lopes Franco de Macedo — Língua Portuguesa
-* Pamela Lopes Franco de Macedo — Projeto de Vida
+* Tabata Roberta Faria de Oliveira — Projeto de Vida
 * Priscila de Almeida — Orientação de Estudo (LP)
 * Priscila Furtado Frazão — Educação Física
 * Raison Machado — Artes
 * Roberto S Fahl de Oliveira — Ciências
-* Tabata Roberta de Faria — Língua Inglesa
-* Tabata Roberta de Faria — Redação e Leitura
+* Tabata Roberta Faria de Oliveira — Língua Inglesa
+* Tabata Roberta Faria de Oliveira — Redação e Leitura
 * William Pimentel da Cunha — História
 
 ---
