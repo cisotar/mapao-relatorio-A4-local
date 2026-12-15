@@ -1,0 +1,5 @@
+# dados reais (alunos, professores, backups): nunca versionar
+files/
+bkps/
+mapao-relatorios-*.json
+mapao-backup-*.json
