@@ -3,3 +3,7 @@ files/
 bkps/
 mapao-relatorios-*.json
 mapao-backup-*.json
+
+# deploy Netlify
+dist/
+.netlify/

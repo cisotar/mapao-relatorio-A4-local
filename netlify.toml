@@ -1,0 +1,11 @@
+# Build: o Netlify roda build.sh a cada push na main (deploy.sh = deploy manual).
+[build]
+  command = "./build.sh"
+  publish = "dist"
+  edge_functions = "netlify/edge-functions"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Referrer-Policy = "same-origin"
