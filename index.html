@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -30,8 +30,12 @@
     </div>
 
     <a href="#/historico" class="sb-hist">
-      <span>Histórico de relatórios</span><small id="histCount"></small>
+      <span>Histórico de atas</span><small id="histCount"></small>
     </a>
+    <details id="sbAtas" class="sb-atas">
+      <summary>Ver todas as atas</summary>
+      <div id="sbAtasList" class="sb-atas-list"></div>
+    </details>
     <button id="btnPend" type="button" class="sb-hist sb-pend" title="Procura, em todos os relatórios salvos, matérias sem nenhuma nota digitada">
       <span>Conferir pendências</span><small>matérias sem notas</small>
     </button>
@@ -251,6 +255,7 @@
 
     <div id="paperWrap" class="hidden">
       <div id="ataBar" class="ata-bar no-print">
+        <a href="#/historico" class="ata-back" title="Voltar ao histórico de relatórios">← Voltar</a>
         <button type="button" data-ata-cmd="bold" title="Negrito (Ctrl+B)"><b>N</b></button>
         <button type="button" data-ata-cmd="italic" title="Itálico (Ctrl+I)"><i>I</i></button>
         <button type="button" data-ata-cmd="underline" title="Sublinhado (Ctrl+U)"><u>S</u></button>

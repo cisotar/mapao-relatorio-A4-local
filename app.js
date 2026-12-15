@@ -781,7 +781,18 @@ function renderSegGroups() {
     g.querySelectorAll('[data-seg]').forEach(b => b.setAttribute('aria-pressed', b.dataset.seg === curSeg()));
   });
 }
-async function updateHistCount() { const n = (await Repo.listReports()).length; $('#histCount').textContent = n ? n + (n === 1 ? ' relatório' : ' relatórios') : ''; }
+async function updateHistCount() {
+  const n = (await Repo.listReports()).length; $('#histCount').textContent = n ? n + (n === 1 ? ' ata' : ' atas') : '';
+  if ($('#sbAtas').open) renderSbAtas();
+}
+// dropdown da barra lateral com todas as atas, agrupadas por bimestre
+async function renderSbAtas() {
+  const list = (await Repo.listReports()).slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
+  if (!list.length) { $('#sbAtasList').innerHTML = '<p>Nenhuma ata gerada ainda.</p>'; return; }
+  const groups = [...BIMS, 0].map(n => [n, list.filter(e => n ? e.bim === n : !BIMS.includes(e.bim))]).filter(([, l]) => l.length);
+  $('#sbAtasList').innerHTML = groups.map(([n, l]) => `<h3>${n ? bimLabel(n) : 'Sem bimestre'}</h3>` +
+    l.map(e => `<a href="#/r/${esc(e.id)}" title="${esc(e.name)}"${e.id === S.reportId ? ' aria-current="page"' : ''}>${esc(e.name)}</a>`).join('')).join('');
+}
 
 async function histRender() {
   const sortKey = SORTS[S.opts.histSort] ? S.opts.histSort : 'upd-desc';
@@ -1113,6 +1124,8 @@ function bindZoom() {
   applyZoom();
 }
 function bindHist() {
+  $('#sbAtas').addEventListener('toggle', () => { if ($('#sbAtas').open) renderSbAtas(); });
+  $('#sbAtasList').addEventListener('click', e => { if (e.target.closest('a')) $('#sbAtas').open = false; });
   const pick = n => { H.filter = n; if (n) H.open.add(n); histRender().then(() => { const b = $(`#histPills [data-hf="${n}"]`); if (b && document.activeElement !== b && document.body.dataset.view === 'hist') b.focus(); }); };
   $('#histPills').addEventListener('click', e => { const p = e.target.closest('[data-hf]'); if (p) pick(+p.dataset.hf); });
   $('#histPills').addEventListener('keydown', e => { const p = e.target.closest('[data-hf]'); if (p && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(+p.dataset.hf); } });
