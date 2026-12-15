@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -32,6 +32,9 @@
     <a href="#/historico" class="sb-hist">
       <span>Histórico de relatórios</span><small id="histCount"></small>
     </a>
+    <button id="btnPend" type="button" class="sb-hist sb-pend" title="Procura, em todos os relatórios salvos, matérias sem nenhuma nota digitada">
+      <span>Conferir pendências</span><small>matérias sem notas</small>
+    </button>
     <div class="flex flex-wrap gap-2 mb-2">
       <button id="btnBackupFull" type="button" data-tch-btn title="Baixa um .json com tudo que foi editado neste navegador" class="rounded-md border px-3 py-1.5 text-sm">Backup completo (.json)</button>
       <button id="btnInstall" type="button" data-tch-btn class="hidden rounded-md border px-3 py-1.5 text-sm">Instalar como app</button>
@@ -196,6 +199,7 @@
         </div>
         <a id="histBack" href="#/" class="rounded-md border bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100">← Voltar ao relatório</a>
       </div>
+      <div class="flex items-center gap-2 flex-wrap mb-3 text-sm"><span class="text-slate-500">Exibir</span><div data-seg-group class="seg-group" role="group" aria-label="Filtrar por segmento"></div></div>
       <div id="histPills" class="flex flex-wrap gap-2 mb-4" role="group" aria-label="Filtrar por bimestre"></div>
       <div class="flex items-center gap-2 flex-wrap mb-5 rounded-lg border border-slate-200 bg-white p-3">
         <span class="text-sm font-semibold">Exportar</span>
@@ -275,12 +279,12 @@
   <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg flex flex-col">
     <div class="px-5 py-4 border-b">
       <p class="text-xs uppercase tracking-wide text-indigo-600 font-semibold">Novo relatório</p>
-      <h2 id="bimTitle" class="text-lg font-semibold">Em qual bimestre este relatório se encaixa?</h2>
+      <h2 id="bimTitle" class="text-lg font-semibold">Em qual bimestre (ou conselho final) este relatório se encaixa?</h2>
       <p id="bimFile" class="text-sm text-slate-500 break-all mt-1"></p>
     </div>
     <div class="p-5">
       <div id="bimPills" class="flex flex-wrap gap-2" role="radiogroup" aria-label="Bimestre"></div>
-      <p class="mt-3 text-xs text-slate-500">Define onde o relatório aparece no histórico. Atalho: teclas 1 a 4.</p>
+      <p class="mt-3 text-xs text-slate-500">Define onde o relatório aparece no histórico. No <b>quinto conceito</b> (Conselho Final), as colunas Causas e Providências dão lugar a <b>Situação</b>. Atalho: teclas 1 a 5.</p>
     </div>
     <div class="px-5 py-3 border-t flex justify-end gap-2">
       <button id="bimCancel" type="button" class="px-3 py-2 rounded-lg text-sm border hover:bg-slate-50">Cancelar</button>
@@ -333,6 +337,21 @@
   </div>
 </div>
 
+<!-- ============ Quinto conceito: situação final do aluno ============ -->
+<div id="resModal" data-dlg class="no-print hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="resTitle">
+  <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg flex flex-col">
+    <div class="px-5 py-4 border-b">
+      <p class="text-xs uppercase tracking-wide text-indigo-600 font-semibold">Situação final (quinto conceito)</p>
+      <h2 id="resTitle" class="text-lg font-semibold"></h2>
+    </div>
+    <div class="p-5">
+      <div id="resPills" class="flex flex-col gap-2" role="radiogroup" aria-label="Situação final"></div>
+      <p class="mt-3 text-xs text-slate-500">Um clique já grava (atalho: teclas 1 a 5). Escolha manual fica travada, com fundo laranja na tela; escolher a <i>automática</i> volta a seguir notas e frequência.</p>
+    </div>
+    <div class="px-5 py-3 border-t flex justify-end"><button id="resCancel" type="button" class="px-3 py-2 rounded-lg text-sm border hover:bg-slate-50">Cancelar</button></div>
+  </div>
+</div>
+
 <!-- ============ Relatório gerado: confirmação dos dados (+ aviso de matérias sem digitação) ============ -->
 <div id="warnModal" data-dlg class="no-print hidden fixed inset-0 z-[58] items-center justify-center bg-slate-900/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="warnTitle">
   <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col">
@@ -356,7 +375,8 @@
   <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col">
     <div class="px-5 py-4 border-b">
       <p class="text-xs uppercase tracking-wide text-indigo-600 font-semibold">Relatórios salvos</p>
-      <h2 id="emptyTitle" class="text-lg font-semibold">Matérias sem notas</h2>
+      <h2 id="emptyTitle" class="text-lg font-semibold">Pendências: matérias sem notas</h2>
+      <div class="mt-2 flex items-center gap-2 text-sm"><span class="text-slate-500">Exibir</span><div data-seg-group class="seg-group" role="group" aria-label="Filtrar por segmento"></div></div>
     </div>
     <div id="emptyList" class="p-5 overflow-y-auto space-y-4 text-sm"></div>
     <div class="px-5 py-3 border-t flex justify-end"><button id="emptyOk" type="button" class="px-4 py-2 rounded-lg text-sm bg-indigo-700 hover:bg-indigo-800 text-white font-semibold">Fechar</button></div>
@@ -434,6 +454,6 @@
 </div>
 <div id="toast" class="no-print hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] bg-slate-900 text-white text-sm px-4 py-2 rounded-lg shadow-lg"></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

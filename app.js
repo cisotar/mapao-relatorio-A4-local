@@ -484,10 +484,10 @@ const S = {
   wb: null, fileName: '', fileKey: '', sheetNames: [],
   students: [], subjects: [],
   meta: { escola: '', turma: '', periodo: '', professor: '', data: '' },
-  opts: { media: 5, nameMode: 'auto', caseMode: 'title', legend: 'all', totals: true, freAn: true, colAvg: true, colRed: true, freMin: 80, histSort: 'upd-desc', zoom: 100, printHL: false, sign: true, view: 'a4', showInactive: true, sidebar: true, sec: {} },
+  opts: { media: 5, nameMode: 'auto', caseMode: 'title', legend: 'all', totals: true, freAn: true, colAvg: true, colRed: true, qcColAvg: false, qcColRed: false, freMin: 80, histSort: 'upd-desc', seg: 'all', zoom: 100, printHL: false, sign: true, view: 'a4', showInactive: true, sidebar: true, sec: {} },
   db: Core.emptyDB(), layout: null,
   logos: { esq: null, dir: null, selo: null }, ata: '', teachers: {},   // teachers: { 'S2A': { label: '2ª série A', rows: [{ nome, comp }] } }
-  reportId: null, reportName: '', bim: 0, sheet: '', freshId: null   // relatório aberto (null = planilha de exemplo)
+  reportId: null, reportName: '', bim: 0, sheet: '', freshId: null, bim4: null   // bim4: frequência do 4º bimestre (quinto conceito) · relatório aberto (null = planilha de exemplo)
 };
 let ataPendingLogo = null;
 
@@ -566,7 +566,7 @@ async function applyRes(res, fileKey, saved) {
   }
   S.ata = savedAta ? sanitizeAta(savedAta.html) : '';   // uma ata por relatório; sem registro, usa o modelo (abaixo, já com série/turma/curso)
   ataSetStatus(savedAta ? 'Salvo ✓' : '');
-  S.students = res.students.map(s => ({ ...s, freAn: s.freAn || '', causas: [], provs: [], edits: {}, orig: s.grades.slice() }));
+  S.students = res.students.map(s => ({ ...s, freAn: s.freAn || '', causas: [], provs: [], finalMan: '', freAn4: '', edits: {}, orig: s.grades.slice() }));
   S.subjects = res.subjects.map((s, i) => ({ ...s, i, include: saved ? !!s.include : !s.ignored }));   // novas planilhas: todas as matérias (mesmo vazias) entram marcadas
   if (saved) S.subjects.forEach(s => { s.sigla = s.sigla || '?'; });
   else { const sig = Core.makeSiglas(S.subjects.map(s => s.full)); S.subjects.forEach((s, i) => { s.sigla = sig[i]; }); }
@@ -577,7 +577,7 @@ async function applyRes(res, fileKey, saved) {
   let pruned = false;
   S.students.forEach(st => {
     const m = marks[st.key]; if (!m) return;
-    st.causas = Core.keepKnown(m.c, S.db.causas); st.provs = Core.keepKnown(m.p, S.db.provs);
+    st.causas = Core.keepKnown(m.c, S.db.causas); st.provs = Core.keepKnown(m.p, S.db.provs); st.finalMan = validFinal(m.f);
     Object.entries(m.g && typeof m.g === 'object' ? m.g : {}).forEach(([k, v]) => {   // notas editadas: só se a matéria ainda existir
       const sj = S.subjects.find(x => gk(x) === k), iv = Core.parseIntGrade(v);
       if (sj && iv) { st.grades[sj.i] = iv; st.edits[k] = iv; }
@@ -585,9 +585,15 @@ async function applyRes(res, fileKey, saved) {
     if (st.causas.length !== (m.c || []).length || st.provs.length !== (m.p || []).length) pruned = true;
   });
   if (pruned) saveMarks();
+  S.bim4 = null;
+  if (S.bim === QC) {   // quinto conceito: frequência anual vem do relatório do 4º bimestre da turma
+    S.bim4 = await bim4Freq(S.meta.turma, S.reportName, S.fileName);
+    if (S.bim4) S.students.forEach(st => { st.freAn4 = S.bim4.map.get(st.key) || ''; });
+  }
   setFileLabel();
   syncMetaInputs(); renderSubjList(); persistPrefs(); refresh();
-  const warns = res.warnings || [];
+  const warns = (res.warnings || []).slice();
+  if (S.bim === QC && !S.bim4) warns.push('Quinto conceito: não há relatório do 4º bimestre desta turma no histórico, então a frequência anual não aparece e ninguém é retido por frequência automaticamente.');
   if (warns.length) msg(warns.join(' '), 'warn');
   else if (!S.subjects.some(s => s.include)) msg('Nenhuma matéria foi marcada automaticamente. Selecione-as na barra lateral.', 'warn');
 }
@@ -606,13 +612,45 @@ async function ingest(rows, fileKey) {
 }
 
 /* ---------- histórico de relatórios ---------- */
-const BIMS = [1, 2, 3, 4];
-const bimLabel = n => n + 'º bimestre';
+// Além dos 4 bimestres, o Conselho Final ("quinto conceito") entra no histórico como um 5º período.
+// Nele, as colunas CAUSAS e PROVIDÊNCIAS dão lugar a uma única: SITUAÇÃO (resultado final do aluno).
+const QC = 5;
+const BIMS = [1, 2, 3, 4, QC];
+const bimLabel = n => n === QC ? 'Quinto conceito' : n + 'º bimestre';
+const isQC = () => S.bim === QC;
+const FINAL = [['AP', 'Aprovado(a)'], ['APC', 'Aprovado(a) pelo conselho'], ['PP', 'Promovido parcialmente'],
+               ['RF', 'Retido por frequência insuficiente'], ['RR', 'Retido por rendimento insuficiente']];
+const FINAL_DEF = 'AP';
+const finalOf = v => (FINAL.some(([k]) => k === v) ? v : FINAL_DEF);
+const validFinal = v => (FINAL.some(([k]) => k === v) ? v : '');   // '' = sem escolha manual (situação automática)
+const finalLabel = v => FINAL.find(([k]) => k === finalOf(v))[1];
+// Situação automática do quinto conceito (vale enquanto o conselho não escolher outra à mão):
+// frequência anual < 75% -> retido por frequência; senão, qualquer nota < 5 -> aprovado pelo conselho; senão, aprovado.
+const QC_FRE_MIN = 75, QC_NOTA_MIN = 5;
+const toPct = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+const autoFinalFrom = (nums, fre) => fre !== null && fre < QC_FRE_MIN ? 'RF' : nums.some(n => n !== null && n < QC_NOTA_MIN) ? 'APC' : 'AP';
+const freOf = st => st.freAn || st.freAn4 || '';   // a planilha do quinto conceito não traz Fre An: vem do 4º bimestre
+const autoFinal = st => autoFinalFrom(activeSubjects().map(sj => Core.toNum(st.grades[sj.i])), toPct(freOf(st)));
+const effFinal = st => st.finalMan || autoFinal(st);
+// Frequência anual do 4º bimestre da mesma turma (o mais recente; turma idêntica tem preferência). null = não há relatório.
+async function bim4Freq(turma, ...texts) {
+  const c = classOf(turma, ...texts); if (!c) return null;
+  const t = Core.norm(turma);
+  const cands = (await Repo.listReports()).filter(e => e.bim === 4 && (classOf(e.turma, e.name, e.fileName) || {}).key === c.key)
+    .sort((a, b) => (Core.norm(b.turma) === t) - (Core.norm(a.turma) === t) || (b.updatedAt || 0) - (a.updatedAt || 0));
+  for (const e of cands) {
+    const snap = await Repo.getReport(e.id); if (!snap || !Array.isArray(snap.students)) continue;
+    const map = new Map(); snap.students.forEach(x => { if (x && x.freAn) map.set(x.key, x.freAn); });
+    return { name: e.name, map };
+  }
+  return null;
+}
 const fmtDate = t => t ? new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
 
-// "3bim1a.xlsx", "Conselho Terceiro Bimestre", "2º bimestre" -> 1..4 (0 = não deu para adivinhar)
+// "3bim1a.xlsx", "Conselho Terceiro Bimestre", "2º bimestre" -> 1..4; "Conselho Final (QUINTO CONCEITO)" -> 5 (0 = não deu para adivinhar)
 function guessBim(text) {
   const t = Core.norm(text), w = { PRIMEIRO: 1, SEGUNDO: 2, TERCEIRO: 3, QUARTO: 4 };
+  if (/QUINTO[\s_]*CONCEITO|5[\s_]*[º°O]?[\s_]*CONCEITO|CONSELHO[\s_]*FINAL/.test(t)) return QC;
   let m = t.match(/(PRIMEIRO|SEGUNDO|TERCEIRO|QUARTO)[\s_]*BIM/); if (m) return w[m[1]];
   m = t.match(/([1-4])[\s_]*[º°O]?[\s_]*BIM/); return m ? +m[1] : 0;
 }
@@ -649,7 +687,7 @@ function reportLabel(sheet) {
 // Lê a planilha (erros aparecem antes do modal) e pergunta o bimestre; só então o relatório é criado
 async function startUpload(rows, sheet, replacePristine, onDone, quiet) {
   const res = Core.parseRows(rows);
-  const label = shortName(parseTurmaInfo(res.meta.turma, S.fileName)) || reportLabel(sheet), guess = guessBim(S.fileName) || guessBim(res.meta.periodo || '');
+  const label = shortName(parseTurmaInfo(res.meta.turma, S.fileName)) || reportLabel(sheet), gp = guessBim(res.meta.periodo || ''), guess = gp === QC ? QC : guessBim(S.fileName) || gp;   // o cabeçalho "Conselho Final (QUINTO CONCEITO)" vence o nome do arquivo
   askBim(label, guess, async bim => {
     if (replacePristine) await dropIfPristine();   // trocou de aba sem ter mexido no relatório: não deixa lixo no histórico
     await createReport(res, label, sheet, bim, quiet);
@@ -671,7 +709,7 @@ async function createReport(res, label, sheet, bim, quiet) {
 
 async function dropIfPristine() {
   if (!S.reportId || S.freshId !== S.reportId) return;
-  if (S.students.some(st => st.causas.length || st.provs.length || Object.keys(st.edits).length)) return;
+  if (S.students.some(st => st.causas.length || st.provs.length || st.finalMan || Object.keys(st.edits).length)) return;
   if (await Repo.getAta(S.reportId)) return;
   await Repo.deleteReport(S.reportId); S.reportId = null;
 }
@@ -719,7 +757,7 @@ function resetCurrent() {
 // ----- página do histórico -----
 // bimestre atual pela data: fev–abr = 1º, mai–jul = 2º, ago–out = 3º, nov–jan = 4º
 const currentBim = (d = new Date()) => { const m = d.getMonth() + 1; return m >= 2 && m <= 4 ? 1 : m >= 5 && m <= 7 ? 2 : m >= 8 && m <= 10 ? 3 : 4; };
-const H = { filter: 0, sel: new Set(), open: new Set([currentBim()]) };   // open: bimestres expandidos (sanfona)   // sel: ids marcados para ação em lote
+const H = { filter: 0, sel: new Set(), open: new Set([currentBim(), ...([12, 1].includes(new Date().getMonth() + 1) ? [QC] : [])]) };   // dez/jan: conselho final também aberto   // open: bimestres expandidos (sanfona)   // sel: ids marcados para ação em lote
 const cmpNat = (a, b) => String(a).localeCompare(String(b), 'pt-BR', { numeric: true, sensitivity: 'base' });
 const SORTS = {
   'upd-desc': (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0),
@@ -730,19 +768,33 @@ const SORTS = {
   'name-desc': (a, b) => cmpNat(b.name, a.name),
   'edit-desc': (a, b) => (b.edited || 0) - (a.edited || 0) || cmpNat(a.name, b.name)
 };
+// Segmento da turma: "ano" (5º a 9º) = Ensino Fundamental; "série" (1ª a 3ª) = Ensino Médio; sem turma reconhecida = ''
+const SEGS = [['all', 'Fund. e EM'], ['fund', 'Só Fund.'], ['em', 'Só EM']];
+const SEG_LABEL = { fund: 'Fund.', em: 'EM' };
+const segOf = e => { const c = classOf(e.turma, e.name, e.fileName); return !c ? '' : c.key[0] === 'S' ? 'em' : 'fund'; };
+const curSeg = () => (SEGS.some(([k]) => k === S.opts.seg) ? S.opts.seg : 'all');
+const inSeg = e => curSeg() === 'all' || segOf(e) === curSeg();
+const SEG_ORD = { fund: 0, em: 1, '': 2 };
+function renderSegGroups() {
+  $$('[data-seg-group]').forEach(g => {   // cria uma vez; depois só atualiza aria-pressed (mantém o foco do teclado)
+    if (!g.children.length) g.innerHTML = SEGS.map(([k, t]) => `<button type="button" data-seg="${k}">${t}</button>`).join('');
+    g.querySelectorAll('[data-seg]').forEach(b => b.setAttribute('aria-pressed', b.dataset.seg === curSeg()));
+  });
+}
 async function updateHistCount() { const n = (await Repo.listReports()).length; $('#histCount').textContent = n ? n + (n === 1 ? ' relatório' : ' relatórios') : ''; }
 
 async function histRender() {
   const sortKey = SORTS[S.opts.histSort] ? S.opts.histSort : 'upd-desc';
-  const list = (await Repo.listReports()).slice().sort(SORTS[sortKey]);
+  const every = (await Repo.listReports()).slice().sort(SORTS[sortKey]), list = every.filter(inSeg);   // list: só o segmento escolhido
   H.sel = new Set([...H.sel].filter(id => list.some(e => e.id === id)));
   $('#histSort').value = sortKey;
+  renderSegGroups();
   const cnt = n => list.filter(e => !n || e.bim === n).length;
   $('#histPills').innerHTML = [0, ...BIMS].map(n => `<div class="pill ${H.filter === n ? 'on' : ''}" role="button" tabindex="0" aria-pressed="${H.filter === n}" data-hf="${n}"><span>${n ? bimLabel(n) : 'Todos'}</span><span class="pn">${cnt(n)}</span></div>`).join('');
   const row = e => `<div class="flex items-center gap-3 flex-wrap rounded-lg border ${H.sel.has(e.id) ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200 bg-white'} px-4 py-3" data-rid="${esc(e.id)}">
       <input type="checkbox" data-hsel class="h-4 w-4 shrink-0" aria-label="Selecionar ${esc(e.name)}" ${H.sel.has(e.id) ? 'checked' : ''}>
       <div class="min-w-0 flex-1">
-        <a href="#/r/${esc(e.id)}" class="font-semibold text-indigo-700 hover:underline break-all">${esc(e.name)}</a>
+        <a href="#/r/${esc(e.id)}" class="font-semibold text-indigo-700 hover:underline break-all">${esc(e.name)}</a>${segOf(e) ? ` <span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">${SEG_LABEL[segOf(e)]}</span>` : ''}
         ${[e.turma, e.periodo].filter(Boolean).length ? `<p class="text-xs text-slate-500">${[e.turma, e.periodo].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
         <p class="text-xs text-slate-500">${e.students || 0} aluno(s) · ${e.edited || 0} nota(s) editada(s) · atualizado em ${esc(fmtDate(e.updatedAt))}</p>
       </div>
@@ -757,15 +809,17 @@ async function histRender() {
     return `<div class="mt-5 mb-2 flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" data-hgrp="${b}" class="h-4 w-4" aria-label="Selecionar todos do ${bimLabel(b)}" ${a.length && a.every(e => H.sel.has(e.id)) ? 'checked' : ''} ${a.length ? '' : 'disabled'}>
       <button type="button" data-hacc="${b}" aria-expanded="${open}" aria-controls="hacc-${b}" class="flex flex-1 items-center gap-2 text-left font-semibold hover:text-slate-900"><span aria-hidden="true" class="inline-block w-3 text-xs transition-transform ${open ? 'rotate-90' : ''}">▶</span>${bimLabel(b)} <span class="font-normal text-slate-400">(${a.length})</span>${b === cur ? ' <span class="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700">atual</span>' : ''}</button></div>
       <div id="hacc-${b}" class="space-y-2" ${open ? '' : 'hidden'}>${a.length ? a.map(row).join('') : '<p class="text-sm text-slate-500">Nenhum relatório neste bimestre.</p>'}</div>`; }).join('');
-  $('#histList').innerHTML = html || `<div class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">${list.length ? 'Nenhum relatório neste bimestre.' : 'Nenhum relatório ainda. Envie uma planilha para gerar o primeiro.'}</div>`;
+  $('#histList').innerHTML = html || `<div class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">${list.length ? 'Nenhum relatório neste bimestre.' : every.length ? 'Nenhum relatório deste segmento.' : 'Nenhum relatório ainda. Envie uma planilha para gerar o primeiro.'}</div>`;
   groups.forEach(([b, a]) => { const g = $(`#histList [data-hgrp="${b}"]`), n = a.filter(e => H.sel.has(e.id)).length; if (g) g.indeterminate = n > 0 && n < a.length; });
   const visible = list.filter(e => !H.filter || e.bim === H.filter), nSel = visible.filter(e => H.sel.has(e.id)).length;
   const allCb = $('#histAll'); allCb.disabled = !visible.length; allCb.checked = visible.length > 0 && nSel === visible.length; allCb.indeterminate = nSel > 0 && nSel < visible.length;
   const del = $('#histDelSel'); del.textContent = 'Excluir selecionados (' + H.sel.size + ')'; del.disabled = !H.sel.size;
-  const all = $('#histExportAll'); all.textContent = 'Exportar todos (' + list.length + ')'; all.disabled = !list.length;
+  // exportação sempre considera todos os segmentos
+  const cntAll = n => every.filter(e => !n || e.bim === n).length;
+  const all = $('#histExportAll'); all.textContent = 'Exportar todos (' + every.length + ')'; all.disabled = !every.length;
   const eb = $('#histExportBim'); eb.classList.toggle('hidden', !H.filter);
-  if (H.filter) { eb.textContent = 'Exportar só o ' + bimLabel(H.filter) + ' (' + cnt(H.filter) + ')'; eb.disabled = !cnt(H.filter); }
-  $('#histCount').textContent = list.length ? list.length + (list.length === 1 ? ' relatório' : ' relatórios') : '';
+  if (H.filter) { eb.textContent = 'Exportar só o ' + bimLabel(H.filter) + ' (' + cntAll(H.filter) + ')'; eb.disabled = !cntAll(H.filter); }
+  $('#histCount').textContent = every.length ? every.length + (every.length === 1 ? ' relatório' : ' relatórios') : '';
 }
 
 async function removeSelected() {
@@ -811,10 +865,11 @@ function portableMarks(marks) {
   Object.entries(marks || {}).forEach(([key, m]) => {
     out[key] = { c: txt('causas', m.c), p: txt('provs', m.p) };
     if (m.g && Object.keys(m.g).length) out[key].g = m.g;
+    if (validFinal(m.f)) out[key].f = m.f;
   });
   return out;
 }
-function buildExportReport(e, snap, marks, ata) {
+function buildExportReport(e, snap, marks, ata, fq) {   // fq: frequência do 4º bimestre (só no quinto conceito)
   const txt = (kind, ids) => (ids || []).map(id => (S.db[kind].find(it => it.id === id) || {}).text).filter(Boolean);
   const subs = snap.subjects.map((sj, i) => ({ sj, i })).filter(x => x.sj.include);
   const alunos = snap.students.map(st => {
@@ -824,8 +879,10 @@ function buildExportReport(e, snap, marks, ata) {
       notas[sj.full] = novo !== undefined ? novo : orig;
       if (novo !== undefined && novo !== orig) editadas[sj.full] = { original: orig, novo };
     });
-    return { nome: st.name, situacao: st.situ || '', freqAnual: st.freAn || '', notas, notasEditadas: editadas,
-             causas: txt('causas', m.c), providencias: txt('provs', m.p) };
+    const fre = st.freAn || (fq && fq.map.get(st.key)) || '';
+    const fin = () => validFinal(m.f) || autoFinalFrom(subs.map(({ sj }) => Core.toNum(notas[sj.full])), toPct(fre));
+    return { nome: st.name, situacao: st.situ || '', freqAnual: fre, notas, notasEditadas: editadas,
+             causas: txt('causas', m.c), providencias: txt('provs', m.p), ...(e.bim === QC ? { situacaoFinal: st.status ? '' : finalLabel(fin()) } : {}) };
   });
   return { nome: e.name, bimestre: e.bim, arquivoOrigem: e.fileName || '', criadoEm: e.createdAt ? new Date(e.createdAt).toISOString() : '',
            atualizadoEm: e.updatedAt ? new Date(e.updatedAt).toISOString() : '', escola: snap.meta.escola || '', turma: snap.meta.turma || '',
@@ -851,8 +908,8 @@ async function exportReports(bim, full) {
   const list = (await Repo.listReports()).filter(e => !bim || e.bim === bim).sort((a, b) => a.bim - b.bim || (a.createdAt || 0) - (b.createdAt || 0));
   if (!list.length && !full) { toast('Nenhum relatório para exportar.'); return; }
   const data = [];
-  for (const e of list) { const snap = await Repo.getReport(e.id); if (snap) data.push(buildExportReport(e, snap, await Repo.getMarks(e.id), await Repo.getAta(e.id))); }
-  const fmt = full ? 'json' : $('#histFmt').value, scope = full ? 'completo' : bim ? bim + 'bimestre' : 'todos', day = new Date().toISOString().slice(0, 10);
+  for (const e of list) { const snap = await Repo.getReport(e.id); if (snap) data.push(buildExportReport(e, snap, await Repo.getMarks(e.id), await Repo.getAta(e.id), e.bim === QC ? await bim4Freq((snap.meta || {}).turma || e.turma, e.name, e.fileName) : null)); }
+  const fmt = full ? 'json' : $('#histFmt').value, scope = full ? 'completo' : bim === QC ? 'quinto-conceito' : bim ? bim + 'bimestre' : 'todos', day = new Date().toISOString().slice(0, 10);
   const base = (full ? 'mapao-backup-' : 'mapao-relatorios-') + scope + '-' + day;
   if (fmt === 'json') {
     const out = { app: 'mapao-relatorio', versao: 2, exportadoEm: new Date().toISOString(), escopo: full ? 'completo' : bim ? bimLabel(bim) : 'todos', professores: S.teachers, relatorios: data,
@@ -870,13 +927,14 @@ async function exportReports(bim, full) {
         r.alunos.reduce((a, x) => a + Object.keys(x.notasEditadas).length, 0), fmtDate(Date.parse(r.criadoEm)), fmtDate(Date.parse(r.atualizadoEm))])
     ]), 'Resumo');
     data.forEach(r => {
-      let nm = (r.bimestre + 'ºB ' + r.nome).replace(/[\\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'Relatório', k = 2;
+      let nm = ((r.bimestre === QC ? 'QC ' : r.bimestre + 'ºB ') + r.nome).replace(/[\\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'Relatório', k = 2;
       while (used.has(nm.toLowerCase())) nm = nm.slice(0, 28) + ' ' + (k++);
       used.add(nm.toLowerCase());
       const mats = r.materias.map(m => m.nome);
-      const rows = [['Nº', 'Aluno', 'Situação', ...mats, 'Fre An(%)', 'Notas editadas', 'Causas', 'Providências'],
+      const qc = r.bimestre === QC;   // quinto conceito: "Situação final" no lugar de causas e providências
+      const rows = [['Nº', 'Aluno', 'Situação', ...mats, 'Fre An(%)', 'Notas editadas', ...(qc ? ['Situação final'] : ['Causas', 'Providências'])],
         ...r.alunos.map((a, i) => [i + 1, a.nome, a.situacao, ...mats.map(m => val(a.notas[m])), a.freqAnual,
-          Object.entries(a.notasEditadas).map(([m, v]) => m + ': ' + v.original + ' → ' + v.novo).join('; '), a.causas.join(' | '), a.providencias.join(' | ')])];
+          Object.entries(a.notasEditadas).map(([m, v]) => m + ': ' + v.original + ' → ' + v.novo).join('; '), ...(qc ? [a.situacaoFinal || ''] : [a.causas.join(' | '), a.providencias.join(' | ')])])];
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), nm);
     });
     if (!await downloadBlob(new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/octet-stream' }), base + '.xlsx')) return;
@@ -911,7 +969,7 @@ function cleanBackupReport(r) {
     if (!keys.has(k) || !m || typeof m !== 'object') return;
     const list = a => (Array.isArray(a) ? a : []).slice(0, 99).map(t => T(t, Core.MAX_ITEM_LEN)).filter(Boolean), g = {};
     Object.entries(m.g && typeof m.g === 'object' ? m.g : {}).slice(0, 80).forEach(([sk, v]) => { const iv = Core.parseIntGrade(v); if (iv) g[T(sk, 80)] = iv; });
-    marks[k] = { c: list(m.c), p: list(m.p), g };
+    marks[k] = { c: list(m.c), p: list(m.p), g, f: validFinal(m.f) };
   });
   const mt = sn.meta && typeof sn.meta === 'object' ? sn.meta : {}, ts = v => (Number.isFinite(v) && v > 0 ? v : Date.now());
   return { srcId: T(b.id, 40), name: T(r.nome, 80) || 'Relatório importado', bim, fileName: T(b.fileName, 120), createdAt: ts(b.createdAt), updatedAt: ts(b.updatedAt), marks,
@@ -977,7 +1035,8 @@ async function importBackup(file) {
     const marks = {};
     Object.entries(c.marks).forEach(([k, m]) => {
       const cc = [...new Set(m.c.map(t => idFor('causas', t)).filter(v => v != null))], pp = [...new Set(m.p.map(t => idFor('provs', t)).filter(v => v != null))];
-      if (cc.length || pp.length || Object.keys(m.g).length) { marks[k] = { c: cc, p: pp }; if (Object.keys(m.g).length) marks[k].g = m.g; }
+      const hasF = !!m.f;
+      if (cc.length || pp.length || Object.keys(m.g).length || hasF) { marks[k] = { c: cc, p: pp }; if (Object.keys(m.g).length) marks[k].g = m.g; if (hasF) marks[k].f = m.f; }
     });
     return marks;
   };
@@ -1112,7 +1171,7 @@ function bindHist() {
   $('#bimModal').addEventListener('keydown', e => {
     const p = e.target.closest('[data-bim]');
     if (p && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selBim(+p.dataset.bim); }
-    else if (/^[1-4]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); selBim(+e.key); }
+    else if (/^[1-5]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); selBim(+e.key); }
   });
   $('#bimCancel').addEventListener('click', () => Dlg.tryClose($('#bimModal')));
   $('#bimOk').addEventListener('click', confirmBim);
@@ -1127,9 +1186,12 @@ function saveMarks() {
   if (!S.fileKey) return;
   const m = {};
   // g = só as notas editadas à mão (delta sobre a planilha), por matéria; as demais notas nunca são persistidas
+  // f = situação final (quinto conceito) escolhida à mão; sem f, vale a automática
   S.students.forEach(st => {
-    const hasG = Object.keys(st.edits).length > 0;
-    if (st.causas.length || st.provs.length || hasG) { m[st.key] = { c: st.causas, p: st.provs }; if (hasG) m[st.key].g = { ...st.edits }; }
+    const hasG = Object.keys(st.edits).length > 0, hasF = !!st.finalMan;
+    if (st.causas.length || st.provs.length || hasG || hasF) {
+      m[st.key] = { c: st.causas, p: st.provs }; if (hasG) m[st.key].g = { ...st.edits }; if (hasF) m[st.key].f = st.finalMan;
+    }
   });
   Repo.saveMarks(S.fileKey, m);
   if (S.reportId) syncIndex(true);   // atualiza contagem de notas editadas e data no histórico
@@ -1167,7 +1229,7 @@ function demoRows() {
 /* ---------- barra lateral ---------- */
 function syncMetaInputs() { $$('[data-meta]').forEach(i => { i.value = S.meta[i.dataset.meta] || ''; }); }
 function syncOptInputs() {
-  $$('[data-opt]').forEach(i => { const v = S.opts[i.dataset.opt]; if (i.type === 'checkbox') i.checked = !!v; else i.value = v; });
+  $$('[data-opt]').forEach(i => { const v = S.opts[optKey(i.dataset.opt)]; if (i.type === 'checkbox') i.checked = !!v; else i.value = v; });
   $$('[data-view]').forEach(b => { const on = b.dataset.view === S.opts.view; b.classList.toggle('bg-indigo-700', on); b.classList.toggle('text-white', on); });
 }
 function renderSubjList() {
@@ -1187,9 +1249,12 @@ function markDupes() {
 function activeSubjects() { return S.subjects.filter(s => s.include); }
 const hasInactive = () => S.students.some(st => st.status);   // aluno com situação TR/NC/AB/RM/RC
 // colunas calculadas (entram como as matérias: podem ser ocultadas na barra lateral)
-const showAvg = () => S.opts.colAvg !== false && activeSubjects().length > 0;
-const showRed = () => S.opts.colRed !== false && activeSubjects().length > 0;
-const showFre = () => S.opts.freAn !== false && S.students.some(st => st.freAn);   // coluna Fre An(%) só existe se a planilha a trouxer
+// quinto conceito: MÉDIA e M<x têm caixas próprias (qcColAvg/qcColRed), desmarcadas por padrão; nos bimestres, colAvg/colRed
+const QC_OPT = { colAvg: 'qcColAvg', colRed: 'qcColRed' };
+const optKey = k => (isQC() && QC_OPT[k]) || k;
+const showAvg = () => (isQC() ? S.opts.qcColAvg === true : S.opts.colAvg !== false) && activeSubjects().length > 0;
+const showRed = () => (isQC() ? S.opts.qcColRed === true : S.opts.colRed !== false) && activeSubjects().length > 0;
+const showFre = () => S.opts.freAn !== false && S.students.some(st => freOf(st));   // coluna Fre An(%) só existe se a planilha a trouxer
 const showSit = () => S.opts.showInactive && hasInactive();   // coluna SIT só existe se inativos estiverem visíveis
 const shown = () => S.students.map((st, i) => ({ st, i })).filter(x => S.opts.showInactive || !x.st.status);   // tela e A4
 const rowNo = i => i + 1;   // o Nº do aluno é a posição na planilha: não muda ao ocultar os inativos
@@ -1201,14 +1266,14 @@ function computeLayout() {
   const subj = nS ? clamp((rest - 46) / nS, 4.4, 9) : 9;
   let aluno = rest - nS * subj;
   if (aluno > 56) { const extra = aluno - 56; aluno = 56; causa += extra * .4; prov += extra * .6; }
-  return { num, sit, fre, avg, red, aluno, subj, causa, prov, rowH: 5, fs: 8 };
+  return { num, sit, fre, avg, red, aluno, subj, causa, prov, res: causa + prov, rowH: 5, fs: 8 };   // res: SITUAÇÃO do quinto conceito (no lugar das duas)
 }
 const fsFor = rowH => clamp(rowH / 0.3528 * 0.50, 5.6, 8.0);
 
 // altura do cabeçalho: a maior sigla, escrita na vertical, tem de caber (≈0,72 em por letra em negrito/maiúsculas)
 const maxSigLen = () => activeSubjects().reduce((m, s) => Math.max(m, String(s.sigla).length), Math.max(3, showAvg() ? CALC_AVG.length : 0, showRed() ? calcRed().length : 0, showFre() ? CALC_FRE.length : 0));
 const CALC_AVG = 'MÉDIA', CALC_FRE = 'Freq an.';
-const freMin = () => { const v = parseFloat(S.opts.freMin); return Number.isFinite(v) ? v : 0; };   // frequência anual (%) abaixo da qual o valor sai em vermelho e negrito
+const freMin = () => { if (isQC()) return QC_FRE_MIN; const v = parseFloat(S.opts.freMin); return Number.isFinite(v) ? v : 0; };   // frequência anual (%) abaixo da qual o valor sai em vermelho e negrito
 const calcRed = () => { const m = +S.opts.media || 0; return 'M<' + (Number.isInteger(m) ? m : m.toFixed(1).replace('.', ',')); };   // ex.: "M<5"   // títulos (escritos na vertical, como as siglas das matérias)
 const headHmm = fs => clamp(maxSigLen() * fs * 0.3528 * 0.72 + 2.5, 6.5, 24);
 function setVars(el, L) {
@@ -1225,6 +1290,7 @@ function setVars(el, L) {
   st.setProperty('--a4-w-red', f(L.red) + 'mm');
   st.setProperty('--a4-w-causa', f(L.causa) + 'mm');
   st.setProperty('--a4-w-prov', f(L.prov) + 'mm');
+  st.setProperty('--a4-w-res', f(L.res) + 'mm');
 }
 
 // Mede uma cópia invisível em modo A4. A largura é sempre a de 1 folha (todas as colunas cabem); só a altura cresce.
@@ -1267,10 +1333,10 @@ const shortName = i => i.serie ? i.serie + 'ª série ' + i.turma + (i.curso ? '
 // ctx (opcional): série, turma, curso e bimestre já identificados; o que não for conhecido fica em branco para preencher.
 function ataDefault(ctx) {
   const c = ctx || {};
-  const serie = c.serie ? esc(c.serie) : '___', turma = c.turma ? esc(c.turma) : '___', bim = c.bim ? esc(c.bim) : '___';
+  const serie = c.serie ? esc(c.serie) : '___', turma = c.turma ? esc(c.turma) : '___', bim = c.bim === QC ? 'CONSELHO FINAL (QUINTO CONCEITO)' : (c.bim ? esc(c.bim) : '___') + 'º BIMESTRE';
   const curso = c.curso ? esc(c.curso.nome.toUpperCase()) : '______';
   return '<p class="ata-center"><strong>ATA DO CONSELHO DE CLASSE</strong></p>'
-    + '<p class="ata-center"><strong>' + serie + 'ª SÉRIE ' + turma + ' — ' + bim + 'º BIMESTRE — ' + curso + '</strong></p>'
+    + '<p class="ata-center"><strong>' + serie + 'ª SÉRIE ' + turma + ' — ' + bim + ' — ' + curso + '</strong></p>'
     + '<p>Aos ___ dias do mês de ______ de ______, reuniram-se nas dependências da unidade escolar a coordenação, '
     + 'o corpo docente e a equipe gestora para a realização do Conselho de Classe. Na ocasião, foram analisados o rendimento '
     + 'e a frequência da turma, bem como as providências a serem adotadas.</p>';
@@ -1365,7 +1431,7 @@ function buildHTML(chars) {
   const act = activeSubjects(), m = S.meta, media = +S.opts.media || 0;
   const mediaTxt = media.toFixed(1).replace('.', ',');
   const low = act.map(() => 0);
-  const rows = shown(), sitOn = showSit(), freOn = showFre(), avgOn = showAvg(), redOn = showRed();
+  const rows = shown(), sitOn = showSit(), freOn = showFre(), avgOn = showAvg(), redOn = showRed(), qc = isQC();
   let lowAvg = 0;   // alunos com média abaixo do corte (rodapé da coluna MÉDIA)
 
   const body = rows.map(({ st, i }, pos) => {
@@ -1383,20 +1449,25 @@ function buildHTML(chars) {
       const t = Core.condense(Core.displayNums(st[kind], S.db[kind]));
       const sz = t.length > 26 ? ' vlong' : t.length > 12 ? ' long' : '';
       return `<td class="sel${t ? ' has' + sz : ''}" tabindex="0" data-kind="${kind}" data-i="${i}" title="${t ? 'Clique para editar: ' + esc(t) : 'Clique para editar'}">${t ? esc(t).replace(/,/g, ',<wbr>') : '<span class="add-hint no-print">+</span>'}</td>`; };
+    const res = () => {   // quinto conceito: situação final do aluno (padrão "Aprovado(a)"); retidos em vermelho
+      if (st.status) return `<td class="inact" title="Aluno inativo (${esc(st.status)})">/</td>`;
+      const f = effFinal(st), t = finalLabel(f);
+      return `<td class="res${f[0] === 'R' ? ' low' : ''}${t.length > 24 ? ' long' : ''}${st.finalMan ? ' man' : ''}" tabindex="0" data-res="${i}" title="${st.finalMan ? 'Escolhida pelo conselho' : 'Automática'}. Clique para alterar">${esc(t)}</td>`; };
     const avg = cnt ? sum / cnt : null, avgLow = avg !== null && avg < media; if (avgLow) lowAvg++;
     const calc = (on, inner, low) => !on ? '' : st.status ? '<td class="inact">/</td>' : `<td class="calc${low ? ' low' : ''}">${inner}</td>`;
     const calcTds = calc(avgOn, avg === null ? '-' : avg.toFixed(1).replace('.', ','), avgLow) + calc(redOn, cnt ? red : '-', red > 0);
     const sitTd = sitOn ? `<td>${esc(st.status)}</td>` : '';
-    return `<tr><td>${i + 1}</td><td class="name" title="${esc(full)}"><span class="nm-full">${esc(full)}</span><span class="nm-abbr">${esc(ab)}</span></td>${sitTd}${grades}${calcTds}${freOn ? (st.status ? '<td class="inact" title="Aluno inativo">/</td>' : `<td class="fre${(parseFloat(String(st.freAn).replace(',', '.')) < freMin()) ? ' lowf' : ''}">${esc(st.freAn)}</td>`) : ''}${sel('causas')}${sel('provs')}</tr>`;
+    return `<tr><td>${i + 1}</td><td class="name" title="${esc(full)}"><span class="nm-full">${esc(full)}</span><span class="nm-abbr">${esc(ab)}</span></td>${sitTd}${grades}${calcTds}${freOn ? (st.status ? '<td class="inact" title="Aluno inativo">/</td>' : `<td class="fre${(toPct(freOf(st)) ?? Infinity) < freMin() ? ' lowf' : ''}">${esc(freOf(st))}</td>`) : ''}${qc ? res() : sel('causas') + sel('provs')}</tr>`;
   }).join('');
 
   // sigla com espaço (ex.: "AP. FILO") quebra em 2 linhas no cabeçalho
   const thSig = s => `<th class="vt" title="${esc(s.full)}"><span>${esc(s.sigla)}</span></th>`;
-  const head = `<tr><th>Nº</th><th style="text-align:left;padding-left:var(--pad)">ALUNO</th>${sitOn ? '<th title="Situação do aluno">SIT</th>' : ''}${act.map(thSig).join('')}${avgOn ? `<th class="vt" title="Média das notas do aluno"><span>${CALC_AVG}</span></th>` : ''}${redOn ? `<th class="vt" title="Número de notas vermelhas"><span>${esc(calcRed())}</span></th>` : ''}${freOn ? '<th class="vt" title="Frequência anual (%)"><span>' + CALC_FRE + '</span></th>' : ''}<th class="long">CAUSAS</th><th class="long">PROVIDÊNCIAS</th></tr>`;
-  const foot = S.opts.totals ? `<tfoot><tr><td colspan="${sitOn ? 3 : 2}" style="text-align:left">Abaixo da média (&lt; ${mediaTxt})</td>${low.map(n => `<td>${n}</td>`).join('')}${avgOn ? `<td>${lowAvg}</td>` : ''}${redOn ? '<td></td>' : ''}<td colspan="${freOn ? 3 : 2}">${rows.length} alunos</td></tr></tfoot>` : '';
-  const cols = `<colgroup><col class="c-num"><col class="c-aluno">${sitOn ? '<col class="c-sit">' : ''}${act.map(() => '<col class="c-subj">').join('')}${avgOn ? '<col class="c-avg">' : ''}${redOn ? '<col class="c-red">' : ''}${freOn ? '<col class="c-fre">' : ''}<col class="c-causa"><col class="c-prov"></colgroup>`;
+  const head = `<tr><th>Nº</th><th style="text-align:left;padding-left:var(--pad)">ALUNO</th>${sitOn ? '<th title="Situação do aluno">SIT</th>' : ''}${act.map(thSig).join('')}${avgOn ? `<th class="vt" title="Média das notas do aluno"><span>${CALC_AVG}</span></th>` : ''}${redOn ? `<th class="vt" title="Número de notas vermelhas"><span>${esc(calcRed())}</span></th>` : ''}${freOn ? '<th class="vt" title="Frequência anual (%)"><span>' + CALC_FRE + '</span></th>' : ''}${qc ? '<th class="long">SITUAÇÃO</th>' : '<th class="long">CAUSAS</th><th class="long">PROVIDÊNCIAS</th>'}</tr>`;
+  const foot = S.opts.totals ? `<tfoot><tr><td colspan="${sitOn ? 3 : 2}" style="text-align:left">Abaixo da média (&lt; ${mediaTxt})</td>${low.map(n => `<td>${n}</td>`).join('')}${avgOn ? `<td>${lowAvg}</td>` : ''}${redOn ? '<td></td>' : ''}<td colspan="${(freOn ? 1 : 0) + (qc ? 1 : 2)}">${rows.length} alunos</td></tr></tfoot>` : '';
+  const cols = `<colgroup><col class="c-num"><col class="c-aluno">${sitOn ? '<col class="c-sit">' : ''}${act.map(() => '<col class="c-subj">').join('')}${avgOn ? '<col class="c-avg">' : ''}${redOn ? '<col class="c-red">' : ''}${freOn ? '<col class="c-fre">' : ''}${qc ? '<col class="c-res">' : '<col class="c-causa"><col class="c-prov">'}</colgroup>`;
   const usedSt = [...new Set(rows.map(x => x.st.status).filter(Boolean))];
-  const stLegend = usedSt.length ? usedSt.map(c => `<span><b>${c}</b> = ${Core.STATUS_LABEL[c]}</span>`).join('') + '<span><b>/</b> = aluno inativo (sem nota, frequência, causas ou providências)</span>' : '';
+  const stLegend = usedSt.length ? usedSt.map(c => `<span><b>${c}</b> = ${Core.STATUS_LABEL[c]}</span>`).join('') + `<span><b>/</b> = aluno inativo (sem nota, frequência${qc ? ' ou situação' : ', causas ou providências'})</span>` : '';
+  const finTally = qc ? FINAL.map(([k, t]) => [t, rows.filter(({ st }) => !st.status && effFinal(st) === k).length]).filter(([, n]) => n) : [];   // resumo das situações (ativos exibidos)
 
   const fld = (l, v, k) => `<span class="rp-f"><b>${l}:</b> <span class="rp-v"${k ? ` data-hmeta="${k}" contenteditable="true" role="textbox" spellcheck="false" aria-label="${l}" title="Clique para editar"` : ''}>${v ? esc(v) : '&nbsp;'}</span></span>`;
   const used = k => { const u = new Set(); rows.forEach(({ st }) => { if (!st.status) st[k].forEach(n => u.add(n)); }); return u; };   // inativos não entram na legenda "somente os usados"
@@ -1425,9 +1496,10 @@ function buildHTML(chars) {
     </div>
     <table>${cols}<thead>${head}</thead><tbody>${body}</tbody>${foot}</table>
     <div class="legend">
-      <div class="lg-sig">${act.map(s => `<span><b>${esc(s.sigla)}</b> = ${esc(s.full)}</span>`).join('')}${avgOn ? `<span><b>${CALC_AVG}</b> = média das notas exibidas do aluno</span>` : ''}${redOn ? `<span><b>${esc(calcRed())}</b> = nº de notas abaixo de ${mediaTxt}</span>` : ''}${freOn ? `<span><b>${CALC_FRE}</b> = frequência anual (%); em vermelho abaixo de ${freMin()}%</span>` : ''}</div>
+      <div class="lg-sig">${act.map(s => `<span><b>${esc(s.sigla)}</b> = ${esc(s.full)}</span>`).join('')}${avgOn ? `<span><b>${CALC_AVG}</b> = média das notas exibidas do aluno</span>` : ''}${redOn ? `<span><b>${esc(calcRed())}</b> = nº de notas abaixo de ${mediaTxt}</span>` : ''}${freOn ? `<span><b>${CALC_FRE}</b> = frequência anual (%)${qc && S.bim4 ? ', do 4º bimestre' : ''}; em vermelho abaixo de ${freMin()}%</span>` : ''}</div>
       ${stLegend ? `<div class="lg-sig">${stLegend}</div>` : ''}
-      <div class="lg-cols">${col('causas', 'CAUSAS')}${col('provs', 'PROVIDÊNCIAS')}</div>
+      ${qc ? `<div class="lg-sig"><span><b>SITUAÇÃO</b> = resultado final do Conselho (quinto conceito). Automática: frequência &lt; ${QC_FRE_MIN}% = retido por frequência; alguma nota &lt; ${QC_NOTA_MIN} = aprovado pelo conselho; demais = aprovado.</span>${finTally.map(([t, n]) => `<span>${esc(t)}: <b>${n}</b></span>`).join('') || '<span>—</span>'}</div>`
+           : `<div class="lg-cols">${col('causas', 'CAUSAS')}${col('provs', 'PROVIDÊNCIAS')}</div>`}
       <div class="lg-note">Notas inferiores a ${mediaTxt} destacadas em vermelho.${rows.some(({ st }) => !st.status && Object.keys(st.edits).length) ? ' <span class="hl-note">Notas com fundo laranja foram alteradas manualmente.</span>' : ''}</div>
     </div>`;
 }
@@ -1630,6 +1702,7 @@ function refresh() {
   $('#btnPrint').disabled = !has;
   if (!has) return;
 
+  $$('[data-opt="colAvg"], [data-opt="colRed"]').forEach(i => { const v = S.opts[optKey(i.dataset.opt)]; i.checked = isQC() ? v === true : v !== false; });   // a caixa reflete a opção do tipo de relatório aberto
   const L = computeLayout();
   const cls = S.opts.view === 'a4' ? 'a4' : 'fluid';
   const paper = $('#paper'), sheet = $('#sheet');
@@ -1678,6 +1751,23 @@ const Dlg = {
   },
   tryClose(el) { const d = this.stack.find(x => x.el === el); if (d && d.canClose && !d.canClose()) return; this.close(el); }
 };
+
+/* ---------- quinto conceito: situação final do aluno ---------- */
+const R = { i: -1 };
+function openResModal(i) {
+  const st = S.students[i]; if (!st || st.status) return;
+  R.i = i;
+  $('#resTitle').textContent = '#' + rowNo(i) + ' · ' + displayName(st.name);
+  const cur = effFinal(st), auto = autoFinal(st);
+  $('#resPills').innerHTML = FINAL.map(([k, t], n) => `<div class="pill ${cur === k ? 'on' : ''}" role="radio" aria-checked="${cur === k}" tabindex="0" data-fin="${k}"><span class="pn">${n + 1}</span><span>${esc(t)}${k === auto ? ' <i class="text-xs opacity-75">(automática)</i>' : ''}</span></div>`).join('');
+  Dlg.open($('#resModal'), { onClose: () => { R.i = -1; }, focus: '.pill.on', refocus: () => $(`#sheet td.res[data-res="${i}"]`) });
+}
+function setFinal(k) {
+  const st = S.students[R.i]; if (!st) return;
+  k = finalOf(k); st.finalMan = k === autoFinal(st) ? '' : k;   // escolher a automática destrava: volta a seguir notas e frequência
+  saveMarks(); refresh();   // redesenha antes de fechar: o foco volta para a célula nova
+  Dlg.close($('#resModal'));
+}
 
 /* ---------- modal de marcação por aluno ---------- */
 const M = { i: -1, focus: 'causas', sel: { causas: new Set(), provs: new Set() } };
@@ -1747,10 +1837,13 @@ function showReportModal(isNew) {
   Dlg.open($('#warnModal'), { focus: '#warnOk' });
 }
 
-// Ao abrir o app: lista, por relatório salvo, as matérias exibidas que não têm nenhuma nota (nem digitada à mão)
-async function showEmptySubjectsModal() {
+// Pendências: por relatório salvo, as matérias exibidas que não têm nenhuma nota (nem digitada à mão), com o(s) professor(es).
+// Abre sozinho ao iniciar (só se houver pendência) e pelo botão "Conferir pendências" da barra lateral (sempre).
+const PEND = { groups: [] };
+async function findPendencies() {
   const groups = [];
-  for (const e of (await Repo.listReports()).sort((x, y) => (x.bim || 9) - (y.bim || 9) || cmpNat(x.name, y.name))) {
+  const list = (await Repo.listReports()).sort((x, y) => (x.bim || 9) - (y.bim || 9) || SEG_ORD[segOf(x)] - SEG_ORD[segOf(y)] || cmpNat(x.name, y.name));
+  for (const e of list) {
     const snap = await Repo.getReport(e.id);
     if (!snap || !Array.isArray(snap.students) || !Array.isArray(snap.subjects)) continue;
     const edited = new Set();
@@ -1759,17 +1852,29 @@ async function showEmptySubjectsModal() {
       !snap.students.some(st => { const g = Core.clean((st.grades || [])[i]); return g !== '' && g !== '-'; }));
     if (empty.length) {
       const c = classOf(snap.meta && snap.meta.turma, e.fileName), rows = (c && S.teachers[c.key] && S.teachers[c.key].rows) || [];
-      const lines = empty.flatMap(s => {   // "Professor - Matéria"; sem professor cadastrado, só a matéria
+      const lines = empty.map(s => {   // matéria + professor(es) da turma que dão esse componente
         const n = Core.norm(s.full), hit = rows.filter(r => { const k = Core.norm(r.comp); return k === n || n.includes(k) || k.includes(n); });
-        return hit.length ? hit.map(r => r.nome + ' - ' + s.full) : [s.full];
+        return { mat: s.full, profs: [...new Set(hit.map(r => r.nome))] };
       });
-      groups.push({ e, lines });
+      groups.push({ e, seg: segOf(e), lines });
     }
   }
-  if (!groups.length) return;
-  $('#emptyList').innerHTML = groups.map(({ e, lines }) => `<div>
-    <h3 class="font-semibold">${esc(e.name)} <span class="font-normal text-slate-500">${e.bim ? '· ' + bimLabel(e.bim) : ''}</span></h3>
-    <ul class="mt-1 rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-0.5">${lines.map(t => `<li class="font-semibold text-amber-800">${esc(t)}</li>`).join('')}</ul></div>`).join('');
+  return groups;
+}
+function renderPendencies() {
+  renderSegGroups();
+  const all = PEND.groups, shown = all.filter(g => curSeg() === 'all' || g.seg === curSeg());
+  const nMat = shown.reduce((a, g) => a + g.lines.length, 0);
+  $('#emptyList').innerHTML = !shown.length
+    ? `<p class="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-emerald-800 font-semibold">${all.length ? 'Nenhuma pendência neste segmento.' : 'Nenhuma pendência: todas as matérias dos relatórios salvos têm notas digitadas.'}</p>`
+    : `<p class="text-slate-600">${shown.length} turma(s) com ${nMat} matéria(s) sem nenhuma nota digitada.</p>` + shown.map(({ e, seg, lines }) => `<div>
+    <h3 class="font-semibold"><a href="#/r/${esc(e.id)}" data-pend-open class="text-indigo-700 hover:underline">${esc(e.name)}</a> <span class="font-normal text-slate-500">${seg ? '· ' + SEG_LABEL[seg] : ''}${e.bim ? ' · ' + bimLabel(e.bim) : ''}</span></h3>
+    <ul class="mt-1 rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-1">${lines.map(l => `<li><span class="font-semibold text-amber-900">${esc(l.mat)}</span><br><span class="text-amber-800">${l.profs.length ? 'Prof.: ' + l.profs.map(esc).join(', ') : '<i>professor não cadastrado para esta turma</i>'}</span></li>`).join('')}</ul></div>`).join('');
+}
+async function showEmptySubjectsModal(manual) {
+  PEND.groups = await findPendencies();
+  if (!manual && !PEND.groups.length) return;
+  renderPendencies();
   Dlg.open($('#emptyModal'), { focus: '#emptyOk' });
 }
 
@@ -1985,7 +2090,7 @@ function bind() {
 
   $$('[data-meta]').forEach(i => i.addEventListener('input', () => { S.meta[i.dataset.meta] = i.value; persistPrefs(); persistReportSoon(); scheduleRefresh(); }));
   $$('[data-opt]').forEach(i => i.addEventListener('input', () => {
-    const k = i.dataset.opt;
+    const k = optKey(i.dataset.opt);   // no quinto conceito, MÉDIA/M<x gravam na opção própria dele
     S.opts[k] = i.type === 'checkbox' ? i.checked : i.type === 'number' ? (parseFloat(i.value) || 0) : i.value;
     persistPrefs(); scheduleRefresh();
   }));
@@ -2057,11 +2162,27 @@ function bind() {
   });
 
   // célula clicável (delegação)
-  $('#sheet').addEventListener('click', e => { const td = e.target.closest('td.sel'); if (td) openModal(td.dataset.kind, +td.dataset.i); });
+  $('#sheet').addEventListener('click', e => {
+    const td = e.target.closest('td.sel'); if (td) { openModal(td.dataset.kind, +td.dataset.i); return; }
+    const r = e.target.closest('td.res'); if (r) openResModal(+r.dataset.res);
+  });
   $('#sheet').addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    const td = e.target.closest('td.sel'); if (td) { e.preventDefault(); openModal(td.dataset.kind, +td.dataset.i); }
+    const td = e.target.closest('td.sel'); if (td) { e.preventDefault(); openModal(td.dataset.kind, +td.dataset.i); return; }
+    const r = e.target.closest('td.res'); if (r) { e.preventDefault(); openResModal(+r.dataset.res); }
   });
+  // situação final (quinto conceito): um clique, Enter/Espaço ou as teclas 1 a 5 escolhem e fecham
+  $('#resPills').addEventListener('click', e => { const p = e.target.closest('[data-fin]'); if (p) setFinal(p.dataset.fin); });
+  $('#resModal').addEventListener('keydown', e => {
+    const p = e.target.closest('[data-fin]');
+    if (p && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setFinal(p.dataset.fin); }
+    else if (/^[1-5]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); setFinal(FINAL[+e.key - 1][0]); }
+    else if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key) && p) {
+      e.preventDefault(); const all = $$('#resPills [data-fin]'), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+      all[(all.indexOf(p) + d + all.length) % all.length].focus();
+    }
+  });
+  $('#resCancel').addEventListener('click', () => Dlg.close($('#resModal')));
 
   // modal por aluno (causas + providências no mesmo modal)
   $('#modal').addEventListener('click', e => {
@@ -2137,7 +2258,16 @@ async function init() {
   updateHistCount();
   await route();
   $('#emptyOk').addEventListener('click', () => Dlg.close($('#emptyModal')));
-  await showEmptySubjectsModal();
+  $('#emptyList').addEventListener('click', e => { if (e.target.closest('[data-pend-open]')) Dlg.close($('#emptyModal')); });
+  $('#btnPend').addEventListener('click', () => showEmptySubjectsModal(true));
+  // views por segmento (Histórico e modal de pendências compartilham a escolha)
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-seg-group] [data-seg]'); if (!b) return;
+    S.opts.seg = b.dataset.seg; persistPrefs(); renderSegGroups();
+    if (document.body.dataset.view === 'hist') histRender();
+    if (!$('#emptyModal').classList.contains('hidden')) renderPendencies();
+  });
+  await showEmptySubjectsModal(false);
   $('#backupNagNow').addEventListener('click', () => exportReports(0, true));
   $('#backupNagLater').addEventListener('click', async () => { $('#backupNag').classList.add('hidden'); const i = await Repo.getBackupInfo(); i.snooze = Date.now() + BACKUP_SNOOZE_DAYS * DAY_MS; await Repo.saveBackupInfo(i); });
   backupReminder();

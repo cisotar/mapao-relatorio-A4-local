@@ -12,7 +12,7 @@
 
   .sheet {
     --row-h:34px; --fs:14px; --head-h:40px;
-    --w-num:44px; --w-sit:52px; --w-aluno:260px; --w-subj:64px; --w-fre:56px; --w-avg:56px; --w-red:56px; --w-causa:140px; --w-prov:170px;
+    --w-num:44px; --w-sit:52px; --w-aluno:260px; --w-subj:64px; --w-fre:56px; --w-avg:56px; --w-red:56px; --w-causa:140px; --w-prov:170px; --w-res:310px;
     --fs-lg:12px; --fs-info:13px; --fs-title:18px; --pad:6px; --bd:1px solid #b8c2cf; --hd-gap:10px;
     color:#000; background:#fff; font-family:Arial, Helvetica, sans-serif; font-size:var(--fs);
     -webkit-print-color-adjust:exact; print-color-adjust:exact;
@@ -21,7 +21,7 @@
     width:194mm;
     --row-h:var(--a4-row-h); --fs:var(--a4-fs); --head-h:var(--a4-head-h);
     --w-num:var(--a4-w-num); --w-sit:var(--a4-w-sit); --w-aluno:var(--a4-w-aluno); --w-subj:var(--a4-w-subj);
-    --w-fre:var(--a4-w-fre); --w-avg:var(--a4-w-avg); --w-red:var(--a4-w-red); --w-causa:var(--a4-w-causa); --w-prov:var(--a4-w-prov);
+    --w-fre:var(--a4-w-fre); --w-avg:var(--a4-w-avg); --w-red:var(--a4-w-red); --w-causa:var(--a4-w-causa); --w-prov:var(--a4-w-prov); --w-res:var(--a4-w-res);
     --fs-lg:6.3pt; --fs-info:7.5pt; --fs-title:11pt; --pad:.8mm; --bd:.12mm solid #555; --hd-gap:2mm;
   }
 
@@ -37,7 +37,7 @@
   .rp-v { display:inline-block; min-width:18mm; border-bottom:.12mm solid #666; padding:0 1mm; }
 
   .sheet table { width:100%; table-layout:fixed; border-collapse:collapse; }
-  .c-num{width:var(--w-num)} .c-sit{width:var(--w-sit)} .c-aluno{width:var(--w-aluno)} .c-subj{width:var(--w-subj)} .c-fre{width:var(--w-fre)} .c-avg{width:var(--w-avg)} .c-red{width:var(--w-red)} .c-causa{width:var(--w-causa)} .c-prov{width:var(--w-prov)}
+  .c-num{width:var(--w-num)} .c-sit{width:var(--w-sit)} .c-aluno{width:var(--w-aluno)} .c-subj{width:var(--w-subj)} .c-fre{width:var(--w-fre)} .c-avg{width:var(--w-avg)} .c-red{width:var(--w-red)} .c-causa{width:var(--w-causa)} .c-prov{width:var(--w-prov)} .c-res{width:var(--w-res)}
   .sheet th, .sheet td { border:var(--bd); padding:0 var(--pad); line-height:1; overflow:hidden; white-space:nowrap; text-align:center; box-sizing:border-box; }
   .sheet thead th { height:var(--head-h); background:#e5e7eb; color:#000; font-weight:700; font-size:var(--fs); padding:0 .3mm; overflow:visible; letter-spacing:-.02em; }   /* cabeçalho no mesmo tamanho do corpo da tabela */
   .sheet thead th.long { font-size:var(--fs); }
@@ -58,6 +58,9 @@
   .sheet td.sel.has { white-space:normal; overflow-wrap:anywhere; line-height:1.1; padding-top:.3mm; padding-bottom:.3mm; }
   .sheet td.sel.has.long { font-size:.86em; }
   .sheet td.sel.has.vlong { font-size:.74em; }
+  /* SITUAÇÃO (quinto conceito): texto inteiro, quebra em 2 linhas se precisar; os mais longos com fonte menor */
+  .sheet td.res { cursor:pointer; white-space:normal; line-height:1.05; text-align:left; }
+  .sheet td.res.long { font-size:.86em; }
   .sheet td.grade { cursor:text; }
   .sheet td.grade input.cell-in { width:100%; height:100%; border:0; padding:0; margin:0; text-align:center; font:inherit; color:#000; background:#fef9c3; outline:2px solid #3f3f46; outline-offset:-2px; }
   .rp-v[contenteditable] { cursor:text; }
@@ -119,11 +122,15 @@
   @media screen {
     .sheet.fluid { --head-h:var(--fl-head-h, 40px); }
     .sheet.fluid tbody tr:hover td { background:#ebebeb; }
+    .sheet td.res:hover { outline:2px solid #52525b; outline-offset:-2px; }
+    .sheet td.res:focus-visible { outline:2px solid #3f3f46; outline-offset:-2px; }
     .sheet td.sel:hover { outline:2px solid #52525b; outline-offset:-2px; }
     .sheet td.grade:hover { outline:2px solid #a1a1aa; outline-offset:-2px; }
     .sheet td.grade:focus { outline:2px solid #3f3f46; outline-offset:-2px; background:#e5e5e5; }
     /* nota editada à mão: laranja claro com fonte escura (na tela) */
     .sheet tbody tr td.grade.ed { background:#fed7aa; color:#1f2937; }
+    /* situação final escolhida à mão pelo conselho (não segue mais a regra automática) */
+    .sheet tbody tr td.res.man { background:#fed7aa; }
     .rp-v[contenteditable]:hover { background:#ebebeb; }
     .rp-v[contenteditable]:focus { background:#fef9c3; outline:2px solid #3f3f46; }
     .sheet td.sel:focus-visible { outline:2px solid #3f3f46; outline-offset:-2px; }
@@ -179,6 +186,14 @@
   #sidebar .sb-hist { display:flex; justify-content:space-between; align-items:center; border:1px solid #3f3f46; border-radius:10px; background:rgba(255,255,255,.06); color:#e4e4e7; font-size:13px; font-weight:700; padding:10px 12px; text-decoration:none; }
   #sidebar .sb-hist:hover { background:rgba(255,255,255,.10); }
   #sidebar .sb-hist small { font-weight:400; font-size:11px; color:#a1a1aa; }
+  #sidebar .sb-pend { width:100%; margin-top:8px; border-color:#a16207; cursor:pointer; text-align:left; }
+  #sidebar .sb-pend:focus-visible { outline:2px solid #fbbf24; outline-offset:2px; }
+  .seg-group { display:inline-flex; border:1px solid #cbd5e1; border-radius:.375rem; overflow:hidden; background:#fff; }
+  .seg-group button { padding:.3rem .75rem; font-size:.8125rem; color:#334155; }
+  .seg-group button + button { border-left:1px solid #cbd5e1; }
+  .seg-group button:hover { background:#f1f5f9; }
+  .seg-group button[aria-pressed="true"] { background:#3f3f46; color:#fff; }
+  .seg-group button:focus-visible { outline:2px solid #3f3f46; outline-offset:-2px; }
   #sidebar .sec { background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); border-radius:10px; }
   #sidebar .sec > summary { padding:11px 12px; border-radius:10px; }
   #sidebar .sec > summary::after { color:#71717a; }
@@ -252,7 +267,7 @@
       width:194mm;
       --row-h:var(--a4-row-h); --fs:var(--a4-fs); --head-h:var(--a4-head-h);
       --w-num:var(--a4-w-num); --w-sit:var(--a4-w-sit); --w-aluno:var(--a4-w-aluno); --w-subj:var(--a4-w-subj);
-      --w-fre:var(--a4-w-fre); --w-avg:var(--a4-w-avg); --w-red:var(--a4-w-red); --w-causa:var(--a4-w-causa); --w-prov:var(--a4-w-prov);
+      --w-fre:var(--a4-w-fre); --w-avg:var(--a4-w-avg); --w-red:var(--a4-w-red); --w-causa:var(--a4-w-causa); --w-prov:var(--a4-w-prov); --w-res:var(--a4-w-res);
       --fs-lg:6.3pt; --fs-info:7.5pt; --fs-title:11pt; --pad:.8mm; --bd:.12mm solid #555; --hd-gap:2mm;
     }
     /* várias folhas: cabeçalho da tabela repete em cada uma, linhas e blocos não são cortados, total só no fim */
